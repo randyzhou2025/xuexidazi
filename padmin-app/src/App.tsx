@@ -278,6 +278,7 @@ const menuGroups = [
   ] },
   { key: "gotit", label: "课本单词通 工具", icon: <ReadOutlined />, children: [
     { key: "/gotit/users", icon: <TeamOutlined />, label: "用户管理" },
+    { key: "/gotit/classmates", icon: <TeamOutlined />, label: "同学关系" },
     { key: "/gotit/daily-activity", icon: <BarChartOutlined />, label: "学习活跃" },
     { key: "/gotit/leaderboard-stats", icon: <TrophyOutlined />, label: "排行榜数据" },
     { key: "/gotit/usage-stats", icon: <DashboardOutlined />, label: "使用统计" },
@@ -409,6 +410,7 @@ function AdminShell({ user, onLogout }: { user: AuthUser; onLogout: () => void }
             <Route path="/unemployment/activity" element={<UnemploymentActivity api={api} />} />
             {["contents","sources","benefits","insurance","training","home","settings","feedback","audit"].map(section => <Route key={section} path={"/unemployment/"+section} element={<UnemploymentWorkbench section={section} />} />)}
             <Route path="/gotit/users" element={<GotItUsers />} />
+            <Route path="/gotit/classmates" element={<GotItClassmates />} />
             <Route path="/gotit/daily-activity" element={<GotItDailyActivity />} />
             <Route path="/gotit/leaderboard-stats" element={<GotItLeaderboardStats />} />
             <Route path="/gotit/usage-stats" element={<GotItUsageStats />} />
@@ -942,6 +944,146 @@ function GotItUsers() {
         pagination={{ current: page, pageSize: PAGE_SIZE, total, onChange: setPage, showTotal: (value) => `共 ${value} 条` }}
         scroll={{ x: 1280 }}
       />
+    </>
+  );
+}
+
+interface GotItClassmateIdentity {
+  id: string;
+  nickname: string | null;
+}
+
+interface GotItClassmateUser extends GotItClassmateIdentity {
+  relationCount: number;
+  activeCount: number;
+  updatedAt: string;
+}
+
+interface GotItClassmateRelation {
+  id: string;
+  userA: GotItClassmateIdentity;
+  userB: GotItClassmateIdentity;
+  status: string;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+type GotItClassmatesPage =
+  | { view: "users"; rows: GotItClassmateUser[]; total: number }
+  | { view: "relations"; rows: GotItClassmateRelation[]; total: number };
+
+const classmateSourceLabels: Record<string, string> = {
+  CLASSMATE_INVITE: "同学邀请",
+  UNIT_INVITE: "单元邀请",
+  DICTATION_RESULT: "听写成绩分享",
+  WORD_MATCH_CHALLENGE: "消消乐挑战",
+};
+
+function classmateIdentity(user: GotItClassmateIdentity) {
+  return (
+    <Space direction="vertical" size={0}>
+      <Typography.Text strong>{user.nickname || "未设置昵称"}</Typography.Text>
+      <Typography.Text className="mono" type="secondary" copyable>{user.id}</Typography.Text>
+    </Space>
+  );
+}
+
+function GotItClassmates() {
+  const [view, setView] = useState<"users" | "relations">("users");
+  const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [data, setData] = useState<GotItClassmatesPage>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    setData(undefined);
+    const params = new URLSearchParams({ view, page: String(page) });
+    if (query) params.set("q", query);
+    if (view === "relations" && status) params.set("status", status);
+    api<GotItClassmatesPage>(`/gotit/classmates?${params}`, { signal: controller.signal })
+      .then((result) => { if (!controller.signal.aborted) setData(result); })
+      .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [view, page, query, status, refresh]);
+
+  function search(value: string) {
+    setQuery(value.trim());
+    setPage(1);
+  }
+
+  const pagination = {
+    current: page, pageSize: PAGE_SIZE, total: data?.view === view ? data.total : 0, onChange: setPage, showSizeChanger: false,
+    showTotal: (total: number) => view === "users" ? `共 ${total} 位用户` : `共 ${total} 条关系`,
+  };
+
+  return (
+    <>
+      <PageHead title="同学关系" desc="查看曾关联过同学的用户，以及仍在关联和已解除的关系。" />
+      <Tabs
+        activeKey={view}
+        items={[{ key: "users", label: "关联用户" }, { key: "relations", label: "关联关系" }]}
+        onChange={(key) => { setView(key === "relations" ? "relations" : "users"); setStatus(""); setPage(1); }}
+      />
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Input.Search
+          aria-label="搜索昵称或用户 ID" placeholder="搜索昵称或用户 ID" allowClear maxLength={100}
+          value={draft} onChange={(event) => setDraft(event.target.value)} onSearch={search}
+          style={{ width: 245 }}
+        />
+        {view === "relations" && (
+          <Select
+            aria-label="关系状态" value={status} style={{ width: 120 }}
+            options={[{ value: "", label: "全部状态" }, { value: "ACTIVE", label: "已关联" }, { value: "REMOVED", label: "已解除" }]}
+            onChange={(value) => { setStatus(value); setPage(1); }}
+          />
+        )}
+        <Button onClick={() => setRefresh((value) => value + 1)}>刷新</Button>
+      </Space>
+      {error ? <Alert type="error" showIcon message="加载同学关系失败" description={error} /> : view === "users" ? (
+        <Table<GotItClassmateUser>
+          rowKey="id" loading={loading} dataSource={data?.view === "users" ? data.rows : []}
+          pagination={pagination} scroll={{ x: 815 }}
+          locale={{ emptyText: loading ? "加载中" : "没有符合条件的关联用户" }}
+          columns={[
+            { title: "用户", width: 340, render: (_, user) => classmateIdentity(user) },
+            { title: "当前同学数", dataIndex: "activeCount", width: 110 },
+            { title: "曾关联同学数", dataIndex: "relationCount", width: 125 },
+            { title: "最近关系更新", dataIndex: "updatedAt", width: 175, render: formatTime },
+            { title: "操作", width: 100, render: (_, user) => (
+              <Button type="link" style={{ paddingInline: 0 }} onClick={() => {
+                setView("relations"); setStatus(""); setDraft(user.id); search(user.id);
+              }}>查看关系</Button>
+            ) },
+          ]}
+        />
+      ) : (
+        <Table<GotItClassmateRelation>
+          rowKey="id" loading={loading} dataSource={data?.view === "relations" ? data.rows : []}
+          pagination={pagination} scroll={{ x: 1190 }}
+          locale={{ emptyText: loading ? "加载中" : "没有符合条件的关联关系" }}
+          columns={[
+            { title: "关联用户一", width: 325, render: (_, relation) => classmateIdentity(relation.userA) },
+            { title: "关联用户二", width: 325, render: (_, relation) => classmateIdentity(relation.userB) },
+            { title: "状态", dataIndex: "status", width: 90, render: (value: string) => (
+              <Tag color={value === "ACTIVE" ? "green" : undefined}>
+                {value === "ACTIVE" ? "已关联" : value === "REMOVED" ? "已解除" : value}
+              </Tag>
+            ) },
+            { title: "来源", dataIndex: "source", width: 135, render: (value: string) => classmateSourceLabels[value] ?? value },
+            { title: "首次关联", dataIndex: "createdAt", width: 165, render: formatTime },
+            { title: "最近更新", dataIndex: "updatedAt", width: 165, render: formatTime },
+          ]}
+        />
+      )}
     </>
   );
 }

@@ -906,6 +906,73 @@ app.get("/padmin/api/gotit/users", async (request, reply) => {
   };
 });
 
+app.get<{
+  Querystring: { view?: "users" | "relations"; page?: number; q?: string; status?: "ACTIVE" | "REMOVED" };
+}>("/padmin/api/gotit/classmates", {
+  schema: {
+    querystring: {
+      type: "object",
+      properties: {
+        view: { enum: ["users", "relations"] },
+        page: { type: "integer", minimum: 1, maximum: 100000 },
+        q: { type: "string", maxLength: 100 },
+        status: { enum: ["ACTIVE", "REMOVED"] },
+      },
+    },
+  },
+}, async (request, reply) => {
+  const sql = requireGotit(reply);
+  if (!sql) return;
+  const { view = "users", page = 1, status } = request.query;
+  const q = request.query.q?.trim().toLowerCase() || "";
+  const pageSize = 20;
+  const offset = (page - 1) * pageSize;
+
+  if (view === "users") {
+    const [result] = await sql`
+      with endpoints as (
+        select user_a_id as user_id, status, updated_at from classmate_relations
+        union all
+        select user_b_id as user_id, status, updated_at from classmate_relations
+      ), matched as (
+        select u.id, u.nickname, count(*)::int as relation_count,
+          count(*) filter (where e.status = 'ACTIVE')::int as active_count,
+          max(e.updated_at) as updated_at
+        from endpoints e join users u on u.id = e.user_id
+        where ${!q} or u.id::text = ${q} or strpos(lower(coalesce(u.nickname, '')), ${q}) > 0
+        group by u.id, u.nickname
+      )
+      select (select count(*)::int from matched) as total, array(
+        select jsonb_build_object('id', id, 'nickname', nickname, 'relationCount', relation_count,
+          'activeCount', active_count, 'updatedAt', updated_at)
+        from matched order by updated_at desc, id limit ${pageSize} offset ${offset}
+      ) as rows
+    `;
+    return { view, rows: result.rows, total: result.total };
+  }
+
+  const [result] = await sql`
+    with matched as (
+      select r.id, r.status, r.source, r.created_at, r.updated_at,
+        a.id as a_id, a.nickname as a_name, b.id as b_id, b.nickname as b_name
+      from classmate_relations r
+      join users a on a.id = r.user_a_id
+      join users b on b.id = r.user_b_id
+      where (${!status} or r.status = ${status ?? ""})
+        and (${!q} or a.id::text = ${q} or b.id::text = ${q}
+          or strpos(lower(coalesce(a.nickname, '')), ${q}) > 0
+          or strpos(lower(coalesce(b.nickname, '')), ${q}) > 0)
+    )
+    select (select count(*)::int from matched) as total, array(
+      select jsonb_build_object('id', id, 'status', status, 'source', source, 'createdAt', created_at,
+        'updatedAt', updated_at, 'userA', jsonb_build_object('id', a_id, 'nickname', a_name),
+        'userB', jsonb_build_object('id', b_id, 'nickname', b_name))
+      from matched order by updated_at desc, id limit ${pageSize} offset ${offset}
+    ) as rows
+  `;
+  return { view, rows: result.rows, total: result.total };
+});
+
 app.get("/padmin/api/gotit/daily-activity", async (request, reply) => {
   const sql = requireGotit(reply);
   if (!sql) return;
