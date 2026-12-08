@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { registerUnemployment } from "./unemployment.js";
-import { currentGotItTextbook, summarizeGotItTextbooks } from "./gotit-textbooks.js";
+import { currentGotItTextbook, summarizeGotItTextbookVersions, summarizeGotItTextbooks } from "./gotit-textbooks.js";
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -1144,6 +1144,39 @@ function leaderboardDisplayLimit(value?: string): number {
     return 10;
   }
 }
+
+app.get("/padmin/api/gotit/active-textbooks", async (request, reply) => {
+  const { period = "week" } = request.query as { period?: string };
+  if (period !== "week" && period !== "month") {
+    return reply.code(400).send({ error: "period 需为 week 或 month" });
+  }
+  const sql = requireGotit(reply);
+  if (!sql) return;
+  const { dateKey: endDate, weekStart } = shanghaiWeekContext();
+  const startDate = period === "week" ? weekStart : `${endDate.slice(0, 7)}-01`;
+  // 按日分数可准确处理跨月的周；两个来源先各自汇总，避免多日记录相乘。
+  const groups = await sql<{ selected_unit_id: string | null; users: number }[]>`
+    with active_time as (
+      select user_id
+      from user_daily_stats
+      where stat_date between ${startDate}::date and ${endDate}::date
+      group by user_id
+      having sum(study_seconds) >= 300
+    ), active_power as (
+      select user_id
+      from daily_learning_power_stats
+      where stat_date between ${startDate}::date and ${endDate}::date
+      group by user_id
+      having sum(total_score) >= 5
+    )
+    select up.selected_unit_id, count(*)::int as users
+    from active_time
+    inner join active_power using (user_id)
+    left join user_progress up on up.user_id = active_time.user_id
+    group by up.selected_unit_id
+  `;
+  return { period, startDate, endDate, ...summarizeGotItTextbookVersions(groups) };
+});
 
 app.get("/padmin/api/gotit/usage-stats", async (request, reply) => {
   const sql = requireGotit(reply);

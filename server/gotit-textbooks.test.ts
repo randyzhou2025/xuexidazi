@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { currentGotItTextbook, summarizeGotItTextbooks } from "./gotit-textbooks.js";
+import { currentGotItTextbook, summarizeGotItTextbooks, summarizeGotItTextbookVersions } from "./gotit-textbooks.js";
 
 test("current textbook handles welcome, starter and zero-padded units", () => {
   assert.equal(currentGotItTextbook("rj:required-1:uwelcome")?.bookName, "必修第一册");
@@ -50,5 +50,24 @@ test("empty database returns zero counts", () => {
     unselectedUsers: 0,
     unknownUsers: 0,
     textbooks: [],
+  });
+});
+
+test("version ranking merges volumes and keeps unmapped users in the total", () => {
+  assert.deepEqual(summarizeGotItTextbookVersions([
+    { selected_unit_id: "rj:required-1:u1", users: 3 },
+    { selected_unit_id: "rj:required-2:u1", users: 4 },
+    { selected_unit_id: "shj:required-1:u1", users: 5 },
+    { selected_unit_id: null, users: 1 },
+    { selected_unit_id: "removed:old:u1", users: 2 },
+  ]), {
+    totalUsers: 15,
+    selectedUsers: 12,
+    unselectedUsers: 1,
+    unknownUsers: 2,
+    versions: [
+      { publisherId: "rj", publisherName: "人教版", users: 7 },
+      { publisherId: "shj", publisherName: "沪教版", users: 5 },
+    ],
   });
 });

@@ -1197,6 +1197,82 @@ function usageEventDetails(event: GotItUsageEvent): string {
   return [course, p.source].filter(Boolean).join(" · ") || "—";
 }
 
+interface GotItActiveTextbooksPayload {
+  period: "week" | "month";
+  startDate: string;
+  endDate: string;
+  totalUsers: number;
+  unselectedUsers: number;
+  unknownUsers: number;
+  versions: Array<{ publisherId: string; publisherName: string; users: number }>;
+}
+
+function GotItActiveTextbooks({ refreshKey }: { refreshKey: number }) {
+  const [period, setPeriod] = useState<GotItActiveTextbooksPayload["period"]>("week");
+  const [data, setData] = useState<GotItActiveTextbooksPayload | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(null);
+    setError("");
+    api<GotItActiveTextbooksPayload>(`/gotit/active-textbooks?period=${period}`, { signal: controller.signal })
+      .then((result) => { if (!controller.signal.aborted) setData(result); })
+      .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [period, refreshKey]);
+
+  const stats = data?.period === period ? data : null;
+  return (
+    <Card title="活跃用户教材版本榜" style={{ marginTop: 16 }} extra={
+      <Select<GotItActiveTextbooksPayload["period"]>
+        aria-label="活跃用户统计周期"
+        value={period}
+        onChange={setPeriod}
+        options={[{ value: "week", label: "本周" }, { value: "month", label: "本月" }]}
+        style={{ width: 96 }}
+      />
+    }>
+      <Typography.Paragraph type="secondary">
+        所选周期内累计学力 ≥ 5 分，且学习时长 ≥ 5 分钟。每人按最近同步的教材版本归类。
+      </Typography.Paragraph>
+      {error ? <Alert type="error" showIcon message="教材版本榜加载失败" description={error} /> : (
+        <>
+          {stats && (
+            <>
+              <Typography.Paragraph type="secondary">{stats.startDate} 至 {stats.endDate}（北京时间）</Typography.Paragraph>
+              <Space size="large" wrap style={{ marginBottom: 16 }}>
+                <Statistic title="活跃用户" value={stats.totalUsers} suffix="人" />
+                <Statistic title="未选择教材" value={stats.unselectedUsers} suffix="人" />
+                <Statistic title="教材无法识别" value={stats.unknownUsers} suffix="人" />
+              </Space>
+            </>
+          )}
+          <Table
+            rowKey="publisherId"
+            size="small"
+            pagination={false}
+            loading={!stats}
+            dataSource={stats?.versions ?? []}
+            columns={[
+              { title: "排名", width: 68, render: (_, _row, index) => index + 1 },
+              { title: "教材版本 / 词汇系列", dataIndex: "publisherName" },
+              { title: "活跃人数", dataIndex: "users", width: 100 },
+              {
+                title: "占全部活跃用户",
+                width: 145,
+                render: (_, row) => `${((row.users / (stats?.totalUsers || 1)) * 100).toFixed(1)}%`,
+              },
+            ]}
+            scroll={{ x: 500 }}
+            locale={{ emptyText: "暂无可上榜的教材版本" }}
+          />
+        </>
+      )}
+    </Card>
+  );
+}
+
 function GotItUsageStats() {
   const [date, setDate] = useState(dayjs());
   const [page, setPage] = useState(1);
@@ -1350,6 +1426,7 @@ function GotItUsageStats() {
           />
         </Card>
       </div>
+      <GotItActiveTextbooks refreshKey={refreshKey} />
       <Card title="当前教材分布（全部用户）" style={{ marginTop: 16 }} loading={loading}>
         <Typography.Paragraph type="secondary">
           按用户最近同步的当前教材统计，每人只计入一本，包含词汇本，不受上方日期筛选影响。切换教材并同步后归入新教材。

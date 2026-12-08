@@ -44,3 +44,17 @@ export function summarizeGotItTextbooks(groups: Array<{ selected_unit_id: string
     textbooks: [...textbooks.values()].sort((a, b) => b.users - a.users || a.key.localeCompare(b.key)),
   };
 }
+
+export function summarizeGotItTextbookVersions(groups: Parameters<typeof summarizeGotItTextbooks>[0]) {
+  const { textbooks, ...totals } = summarizeGotItTextbooks(groups);
+  const versions = new Map<string, { publisherId: string; publisherName: string; users: number }>();
+  for (const { publisherId, publisherName, users } of textbooks) {
+    const version = versions.get(publisherId);
+    if (version) version.users += users;
+    else versions.set(publisherId, { publisherId, publisherName, users });
+  }
+  return {
+    ...totals,
+    versions: [...versions.values()].sort((a, b) => b.users - a.users || a.publisherId.localeCompare(b.publisherId)),
+  };
+}
