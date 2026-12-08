@@ -1198,7 +1198,7 @@ function usageEventDetails(event: GotItUsageEvent): string {
 }
 
 interface GotItActiveTextbooksPayload {
-  period: "week" | "month";
+  period: "week" | "month" | "last_month";
   startDate: string;
   endDate: string;
   totalUsers: number;
@@ -1229,7 +1229,7 @@ function GotItActiveTextbooks({ refreshKey }: { refreshKey: number }) {
         aria-label="活跃用户统计周期"
         value={period}
         onChange={setPeriod}
-        options={[{ value: "week", label: "本周" }, { value: "month", label: "本月" }]}
+        options={[{ value: "week", label: "本周" }, { value: "month", label: "本月" }, { value: "last_month", label: "上月" }]}
         style={{ width: 96 }}
       />
     }>

@@ -1147,12 +1147,13 @@ function leaderboardDisplayLimit(value?: string): number {
 
 app.get("/padmin/api/gotit/active-textbooks", async (request, reply) => {
   const { period = "week" } = request.query as { period?: string };
-  if (period !== "week" && period !== "month") {
-    return reply.code(400).send({ error: "period 需为 week 或 month" });
+  if (period !== "week" && period !== "month" && period !== "last_month") {
+    return reply.code(400).send({ error: "period 需为 week、month 或 last_month" });
   }
   const sql = requireGotit(reply);
   if (!sql) return;
-  const { dateKey: endDate, weekStart } = shanghaiWeekContext();
+  const { dateKey, weekStart } = shanghaiWeekContext();
+  const endDate = period === "last_month" ? dateKeyAfter(`${dateKey.slice(0, 7)}-01`, -1) : dateKey;
   const startDate = period === "week" ? weekStart : `${endDate.slice(0, 7)}-01`;
   // 按日分数可准确处理跨月的周；两个来源先各自汇总，避免多日记录相乘。
   const groups = await sql<{ selected_unit_id: string | null; users: number }[]>`
